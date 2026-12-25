@@ -60,6 +60,7 @@ def run(report: Path) -> int:
             check("editar texto", "Texto editado: ñandú y €." in text)
             check("añadir texto", "Añadido" in text)
             check("renderizar", doc.render_page(0, 1.0).width > 0)
+            _check_markdown(out, check)
             _check_signing(Path(tmp), out, check)
     except Exception:
         ok = False
@@ -67,6 +68,14 @@ def run(report: Path) -> int:
     lines.append("RESULTADO: " + ("OK" if ok else "FALLO"))
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0 if ok else 1
+
+
+def _check_markdown(pdf: Path, check: Callable[[str, bool, str], None]) -> None:
+    from xpdf.core.markdown import convert_files
+
+    result = convert_files([pdf])[0]
+    text = result.target.read_text("utf-8") if result.target else ""
+    check("convertir a Markdown", "ñandú" in text, result.error or "")
 
 
 def _check_signing(tmp: Path, pdf: Path, check: Callable[[str, bool, str], None]) -> None:

@@ -26,6 +26,7 @@ src/xpdf/
 │   ├── images.py    añadir, mover, reemplazar y borrar imágenes
 │   ├── contentstream.py  localiza el dibujo exacto de cada imagen
 │   ├── optimize.py  «Reducir tamaño…»
+│   ├── markdown.py  «Convertir a Markdown…»
 │   ├── signatures.py  firmas: certificados (pyHanko) y rúbricas
 │   └── editing.py   fachada para la interfaz
 ├── ui/              PySide6 — nunca llama a PyMuPDF directamente

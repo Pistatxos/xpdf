@@ -35,6 +35,7 @@ a = Analysis(
         "PySide6.QtTest",
         "PySide6.QtNetwork",
         "pymupdf.layout",
+        "onnxruntime",  # solo lo usan pymupdf.layout y el OCR de pymupdf4llm (~80 MB)
     ],
     noarchive=False,
 )

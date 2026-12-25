@@ -48,6 +48,7 @@ from xpdf.ui.drop_zone import DropOverlay, WelcomeView
 from xpdf.ui.format_bar import FormatBar
 from xpdf.ui.icons import icon
 from xpdf.ui.image_bar import ImageBar
+from xpdf.ui.markdown_ui import run_markdown_dialog
 from xpdf.ui.optimize_dialog import run_optimize_dialog
 from xpdf.ui.page_view import PageView, ViewTool
 from xpdf.ui.text_editor import TextEditorOverlay
@@ -203,6 +204,10 @@ class MainWindow(QMainWindow):
         self.act_optimize = self._act(
             "Reducir tamaño…", self.optimize, None, None, "Guardar una copia que ocupe menos"
         )
+        self.act_markdown = self._act(
+            "Convertir a Markdown…", self.convert_to_markdown, None, None,
+            "Crear un archivo .md a partir de uno o varios PDF",
+        )
         self.act_zoom_in = self._act("Acercar", self.view.zoom_in, "zoom-in", [K(S.ZoomIn), K("Ctrl+=")])
         self.act_zoom_out = self._act("Alejar", self.view.zoom_out, "zoom-out", [K(S.ZoomOut)])
         self.act_fit = self._act("Ajustar al ancho", self.view.fit_width, "fit-width", [K("Ctrl+0")])
@@ -283,6 +288,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Archivo")
         m.addActions([self.act_open, self.act_save, self.act_save_as])
         m.addAction(self.act_optimize)
+        m.addAction(self.act_markdown)
         m.addSeparator()
         m.addAction(self.act_close)
         m = mb.addMenu("&Edición")
@@ -780,6 +786,13 @@ class MainWindow(QMainWindow):
             return
         self._finish_editing(commit=True)
         run_optimize_dialog(self, self.doc)
+
+    def convert_to_markdown(self) -> None:
+        """No necesita documento abierto: se eligen los PDF en el diálogo."""
+        start = str(self._settings.value("paths/last_dir", str(Path.home())))
+        paths = run_markdown_dialog(self, start)
+        if paths:
+            self._settings.setValue("paths/last_dir", str(paths[0].parent))
 
     # ---------------------------------------------------------------- estado
     def _update_state(self) -> None:

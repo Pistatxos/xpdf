@@ -24,6 +24,7 @@ Gratuito, de código abierto y sin nube: tus PDFs no salen de tu ordenador.
 - **Páginas:** reordenar arrastrando, girar y borrar.
 - **Firmar** con tu certificado digital (`.pfx`/`.p12`) o con tu firma dibujada: [cómo firmar](docs/firma.md).
 - **Guardar** sin engordar el archivo, y **reducir tamaño** de una copia.
+- **Convertir a Markdown** uno o varios PDF a la vez.
 - **Deshacer** todo, incluso después de guardar.
 
 Todas las funciones y atajos: [docs/funciones.md](docs/funciones.md).

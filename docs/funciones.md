@@ -77,6 +77,10 @@ Paso a paso: [docs/firma.md](firma.md).
   engorda el archivo.
 - **Archivo → Reducir tamaño…** guarda una copia más ligera: sin pérdida,
   equilibrado (imágenes a 150 ppp) o máxima reducción (96 ppp).
+- **Archivo → Convertir a Markdown…** crea un `.md` junto a cada PDF. Puedes
+  elegir **varios a la vez** y no hace falta tener ninguno abierto. Conserva
+  títulos, listas y tablas; no incluye las imágenes. Usa la versión guardada en
+  disco y nunca sobrescribe un `.md` que ya exista.
 - **Deshacer y rehacer** funcionan con todo, incluso después de guardar.
 
 ## Atajos
