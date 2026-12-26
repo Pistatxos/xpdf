@@ -110,6 +110,9 @@ class _Line:
     runs: list[Run]
     block: int = -1  # nº de bloque de MuPDF (pista de agrupación)
     obs: _Obs | None = None  # métricas observadas en esta línea
+    #: Franjas (visuales) que tocan todos sus glifos, una por tramo: en una misma
+    #: línea puede haber superíndices o tamaños distintos, a otra altura.
+    bands: list[pymupdf.Rect] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -398,6 +401,8 @@ def _extract_lines(page: pymupdf.Page) -> list[_Line]:
             runs: list[Run] = []
             baseline = None
             sizes: list[float] = []
+            weight = 0.0
+            bands: list[pymupdf.Rect] = []
             for sp in ln["spans"]:
                 sp["text"] = "".join(ch["c"] for ch in sp["chars"])
                 if not sp["text"]:
@@ -407,14 +412,21 @@ def _extract_lines(page: pymupdf.Page) -> list[_Line]:
                 style = TextStyle(sp["font"], int(sp["flags"]), float(sp["size"]), int(sp["color"]))
                 runs.append(Run(sp["text"], style))
                 sizes.append(float(sp["size"]))
-                if baseline is None and sp["text"].strip():
-                    baseline = (pymupdf.Point(sp["origin"]) * m).y
+                if n := len(sp["text"].strip()):
+                    base = (pymupdf.Point(sp["origin"]) * m).y
+                    box = pymupdf.Rect(sp["bbox"]) * m
+                    mid = base - 0.3 * style.size
+                    bands.append(pymupdf.Rect(box.x0 + 0.2, mid - 0.5, box.x1 - 0.2, mid + 0.5))
+                    # La línea base es la del tramo principal, no la de una
+                    # llamada «¹» con la que empiece la línea.
+                    if baseline is None or n * style.size > weight:
+                        baseline, weight = base, n * style.size
             runs = _merge_runs(runs)
             if not runs or not "".join(r.text for r in runs).strip() or baseline is None:
                 continue
             raw = pymupdf.Rect(ln["bbox"])
             obs = _observe_line(ln["spans"], dx, dy)
-            lines.append(_Line(raw * m, raw, baseline, max(sizes), runs, bno, obs))
+            lines.append(_Line(raw * m, raw, baseline, max(sizes), runs, bno, obs, bands))
     return lines
 
 
@@ -461,6 +473,7 @@ def _merge_same_baseline(lines: list[_Line]) -> list[_Line]:
                     _merge_runs(cur.runs + sep + ln.runs),
                     cur.block,
                     _merged_obs(cur.obs, ln.obs),
+                    cur.bands + ln.bands,
                 )
             else:
                 out.append(cur)
@@ -934,14 +947,13 @@ def redact_lines(page: pymupdf.Page, lines: Sequence[_Line]) -> None:
     """Borra solo los glifos de las líneas indicadas.
 
     La redacción de MuPDF elimina cualquier carácter cuyo rectángulo toque la zona,
-    así que se usa una franja fina en la línea base media de cada línea: no alcanza
-    a las líneas vecinas aunque sus cajas se solapen.
+    así que se usa una franja fina a media altura de cada tramo: no alcanza a las
+    líneas vecinas aunque sus cajas se solapen.
     """
     for ln in lines:
-        mid = ln.baseline - 0.3 * ln.size
-        band = pymupdf.Rect(ln.bbox.x0 + 0.2, mid - 0.5, ln.bbox.x1 - 0.2, mid + 0.5)
-        # fill=False: sin recuadro de relleno, el fondo queda intacto (verificado en tests).
-        page.add_redact_annot(_visual_to_raw(page, band), fill=False)  # type: ignore[arg-type]
+        for band in ln.bands:
+            # fill=False: sin recuadro de relleno, el fondo queda intacto (verificado en tests).
+            page.add_redact_annot(_visual_to_raw(page, band), fill=False)  # type: ignore[arg-type]
     page.apply_redactions(
         images=pymupdf.PDF_REDACT_IMAGE_NONE,
         graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,

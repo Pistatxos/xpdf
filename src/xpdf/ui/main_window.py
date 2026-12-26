@@ -36,6 +36,7 @@ from xpdf.core.document import Document
 from xpdf.core.editing import NewTextStyle, TextEditing, TextOutcome
 from xpdf.core.errors import XpdfError
 from xpdf.core.history import History
+from xpdf.core.merge import append_command, close_all, combine, natural_order, open_sources, signed_names
 from xpdf.core.pages import delete_command, move_command, rotate_command
 from xpdf.core.signatures import (
     SignatureError,
@@ -99,6 +100,7 @@ class MainWindow(QMainWindow):
         # miniaturas + página (y un aviso encima al arrastrar otro PDF).
         self.welcome = WelcomeView(self)
         self.welcome.openRequested.connect(self.open_dialog)
+        self.welcome.combineRequested.connect(self.combine_dialog)
         self.stack = QStackedWidget(self)
         self.stack.addWidget(self.welcome)
         self.stack.addWidget(splitter)
@@ -180,6 +182,10 @@ class MainWindow(QMainWindow):
         K = QKeySequence
         S = QKeySequence.StandardKey
         self.act_open = self._act("Abrir…", self.open_dialog, "open", [K(S.Open)])
+        self.act_combine = self._act(
+            "Combinar PDF…", self.combine_dialog, "combine", None,
+            "Combinar PDF: juntar varios archivos en uno",
+        )
         self.act_save = self._act("Guardar", self.save, "save", [K(S.Save)])
         # SaveAs no tiene atajo estándar en Windows: se fija explícitamente.
         self.act_save_as = self._act("Guardar como…", self.save_as, None, [K("Ctrl+Shift+S")])
@@ -257,6 +263,7 @@ class MainWindow(QMainWindow):
         tb.addAction(self.act_sidebar)
         tb.addSeparator()
         tb.addAction(self.act_open)
+        tb.addAction(self.act_combine)
         tb.addAction(self.act_save)
         tb.addSeparator()
         tb.addAction(self.act_undo)
@@ -286,7 +293,7 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         mb = self.menuBar()
         m = mb.addMenu("&Archivo")
-        m.addActions([self.act_open, self.act_save, self.act_save_as])
+        m.addActions([self.act_open, self.act_combine, self.act_save, self.act_save_as])
         m.addAction(self.act_optimize)
         m.addAction(self.act_markdown)
         m.addSeparator()
@@ -328,6 +335,14 @@ class MainWindow(QMainWindow):
         except XpdfError as err:
             self._error("No se pudo abrir el archivo", str(err))
             return False
+        self._show_document(doc, signed=is_signed(doc.raw))
+        self._settings.setValue("paths/last_dir", str(Path(path).parent))
+        if self._signed:
+            QTimer.singleShot(0, self._announce_signatures)
+        return True
+
+    def _show_document(self, doc: Document, signed: bool) -> None:
+        """Sustituye el documento abierto por `doc` (y cierra el anterior)."""
         self._finish_editing(commit=False)
         # El anterior se cierra al final: hasta que la vista y las miniaturas
         # tengan el nuevo, aún pueden consultarlo (p. ej. al vaciar el historial).
@@ -335,10 +350,9 @@ class MainWindow(QMainWindow):
         self.doc = doc
         self.editing = TextEditing(doc)
         self._overwrite_ok = False
-        self._signed = is_signed(doc.raw)
+        self._signed = signed
         self._signed_edit_ok = False
         self.history.clear()
-        self._settings.setValue("paths/last_dir", str(Path(path).parent))
         # Primero se muestra la vista del documento: si sigue oculta tras la
         # bienvenida no tiene anchura y «ajustar al ancho» calcularía un zoom mínimo.
         self.stack.setCurrentIndex(1)
@@ -349,9 +363,101 @@ class MainWindow(QMainWindow):
         # Cuando el diseño ya ha dado su tamaño real a la vista, se reajusta.
         QTimer.singleShot(0, self.view.refit)
         self._update_state()
-        if self._signed:
-            QTimer.singleShot(0, self._announce_signatures)
+
+    # --------------------------------------------------------------- combinar
+    def combine_dialog(self) -> None:
+        start = str(self._settings.value("paths/last_dir", str(Path.home())))
+        names, _ = QFileDialog.getOpenFileNames(
+            self, "Elige los PDF que quieres combinar", start, PDF_FILTER
+        )
+        if names:
+            self.combine_paths([Path(n) for n in names])
+
+    def combine_paths(self, paths: list[Path]) -> bool:
+        """Junta `paths`: al final del documento abierto o en uno nuevo."""
+        paths = natural_order(paths)
+        if self.doc is None and len(paths) == 1:
+            if not self.open_path(paths[0]):
+                return False
+            self.show_status("Pulsa otra vez «Combinar PDF…» para añadir más archivos detrás", 10000)
+            return True
+        add = self.doc is not None
+        if self.doc is not None and len(paths) > 1:
+            choice = self._ask_combine_target(len(paths))
+            if choice is None:
+                return False
+            add = choice
+        if add:
+            self._finish_editing(commit=True)
+            if not self.ensure_editable():
+                return False
+        elif not self._maybe_save():
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            sources = open_sources(paths)
+            signed = signed_names(sources)
+            new = None if add else combine(sources)
+        except XpdfError as err:
+            QApplication.restoreOverrideCursor()
+            self._error("No se pudieron combinar los PDF", str(err))
+            return False
+        except Exception:
+            QApplication.restoreOverrideCursor()
+            log.exception("Error combinando PDF")
+            self._error("No se pudieron combinar los PDF", "Ha ocurrido un error inesperado.")
+            return False
+        QApplication.restoreOverrideCursor()
+        if new is not None:
+            self._show_document(new, signed=False)
+            self.history.mark_dirty()  # aún no existe en disco
+            msg = f"{len(paths)} PDF combinados"
+        else:
+            assert self.doc is not None
+            cmd = append_command(self.doc, sources)
+            try:
+                if not self.run_doc_command(cmd, "No se pudieron combinar los PDF"):
+                    return False
+            finally:
+                close_all(sources)
+            # Guardar ya no es «lo mismo con retoques»: se vuelve a preguntar
+            # antes de escribir encima del original.
+            self._overwrite_ok = False
+            pages = cmd.result or []
+            self.thumbs.select_pages(pages)
+            if pages:
+                self.view.scroll_to_page(pages[0])
+            msg = "1 página añadida al final" if len(pages) == 1 else f"{len(pages)} páginas añadidas al final"
+        if not self.act_sidebar.isChecked():
+            self.act_sidebar.setChecked(True)
+            self._toggle_sidebar()
+        self._settings.setValue("paths/last_dir", str(paths[0].parent))
+        self.show_status(f"{msg} · arrastra las miniaturas para cambiar el orden", 10000)
+        if signed:
+            names = ", ".join(f"«{n}»" for n in signed)
+            QMessageBox.information(
+                self,
+                "Documentos firmados",
+                f"Contenían firma digital: {names}.\n\nEn el PDF combinado esas firmas no son "
+                "válidas. Los archivos originales no cambian: consérvalos si necesitas la firma.",
+            )
         return True
+
+    def _ask_combine_target(self, count: int) -> bool | None:
+        """True: añadir al documento abierto. False: crear uno nuevo. None: cancelar."""
+        assert self.doc is not None
+        name = f"«{self.doc.path.name}»" if self.doc.path else "el documento combinado"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Combinar PDF")
+        box.setText(f"Tienes abierto {name}. ¿Dónde quieres poner los {count} PDF?")
+        add = box.addButton("Añadir al abierto", QMessageBox.ButtonRole.AcceptRole)
+        new = box.addButton("Crear un PDF nuevo", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(add)
+        box.exec()
+        clicked = box.clickedButton()
+        return True if clicked is add else False if clicked is new else None
 
     def _announce_signatures(self) -> None:
         if self.doc is None or self.doc.path is None:
@@ -403,9 +509,12 @@ class MainWindow(QMainWindow):
         if self.doc is None:
             return False
         self._finish_editing(commit=True)
+        # Un documento combinado nuevo no tiene ruta: se propone junto a su primer archivo.
+        base = self.doc.path or self.doc.origins[0].source.path
+        suffix = " (combinado)" if self.doc.is_combined or self.doc.path is None else " (editado)"
         suggested = (
-            str(self.doc.path.with_name(self.doc.path.stem + " (editado).pdf"))
-            if self.doc.path
+            str(base.with_name(base.stem.removesuffix(suffix) + suffix + ".pdf"))
+            if base
             else str(Path.home() / "documento.pdf")
         )
         path, _ = QFileDialog.getSaveFileName(self, "Guardar como", suggested, PDF_FILTER)
@@ -814,18 +923,26 @@ class MainWindow(QMainWindow):
             self.setWindowTitle(f"{self.doc.path.name}[*] — xpdf")
             self.setWindowFilePath(str(self.doc.path))
         else:
-            self.setWindowTitle("xpdf")
+            self.setWindowTitle("PDF combinado (sin guardar)[*] — xpdf" if has_doc else "xpdf")
             self.setWindowFilePath("")
-        if not has_doc:
-            self.page_label.setText("")
+        self._update_page_label()
 
     def _on_zoom_changed(self, zoom: float) -> None:
         self.zoom_label.setText(f"{round(zoom * 100)} %")
 
     def _on_page_changed(self, index: int) -> None:
-        if self.doc is not None:
-            self.page_label.setText(f"Página {index + 1} de {self.doc.page_count}")
+        self._update_page_label()
         self.thumbs.set_current_page(index)
+
+    def _update_page_label(self) -> None:
+        index = self.view.current_page
+        if self.doc is None or not 0 <= index < self.doc.page_count:
+            self.page_label.setText("")
+            return
+        text = f"Página {index + 1} de {self.doc.page_count}"
+        if self.doc.is_combined:
+            text = f"{self.doc.origins[index].source.name} · {text}"
+        self.page_label.setText(text)
 
     def _toggle_sidebar(self) -> None:
         self.thumbs.setVisible(self.act_sidebar.isChecked())
@@ -842,15 +959,18 @@ class MainWindow(QMainWindow):
                     a.setIcon(icon(name))
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        path = self._dropped_pdf(event)
-        if path is None:
+        paths = self._dropped_pdfs(event)
+        if not paths:
             return
         event.acceptProposedAction()
-        name = Path(path).name
-        if self.doc is None:
-            self.welcome.set_drag_active(True, name)
+        if len(paths) == 1:
+            message = f"Suelta para abrir «{paths[0].name}»"
         else:
-            self.drop_overlay.show_for(name)
+            message = f"Suelta para combinar {len(paths)} PDF"
+        if self.doc is None:
+            self.welcome.set_drag_active(True, message)
+        else:
+            self.drop_overlay.show_message(message)
 
     def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:
         self._end_drag_feedback()
@@ -861,20 +981,25 @@ class MainWindow(QMainWindow):
 
     def dropEvent(self, event: QDropEvent) -> None:
         self._end_drag_feedback()
-        path = self._dropped_pdf(event)
-        if path is not None and self._maybe_save():
+        paths = self._dropped_pdfs(event)
+        if len(paths) > 1:
             event.acceptProposedAction()
-            self.open_path(path)
+            # Fuera del evento: puede preguntar, y el arrastre debe terminar antes.
+            QTimer.singleShot(0, lambda: self.combine_paths(paths))
+        elif paths and self._maybe_save():
+            event.acceptProposedAction()
+            self.open_path(paths[0])
 
     @staticmethod
-    def _dropped_pdf(event: QDragEnterEvent | QDropEvent) -> str | None:
+    def _dropped_pdfs(event: QDragEnterEvent | QDropEvent) -> list[Path]:
         md = event.mimeData()
         if not md.hasUrls():
-            return None
-        for url in md.urls():
-            if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf"):
-                return url.toLocalFile()
-        return None
+            return []
+        return [
+            Path(url.toLocalFile())
+            for url in md.urls()
+            if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf")
+        ]
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._finish_editing(commit=True)

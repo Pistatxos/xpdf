@@ -135,14 +135,20 @@ class EditTextTool(ViewTool):
         if ed is None or item is None:
             return
         self.highlight.clear()
-        self.para = para
         # Fondo sin el texto original, al zoom actual.
         scale = self.host.view.zoom * self.host.view.devicePixelRatioF()
         try:
             bg = ed.render_without(para.page, para.id, scale)
-            self.host.view.set_page_override(para.page, to_qpixmap(bg, self.host.view.devicePixelRatioF()))
+        except XpdfError as err:
+            self.host.show_status(str(err), 8000)
+            return
         except Exception:
+            # Sin ese fondo se vería el original debajo del editor (texto doble).
             log.exception("No se pudo preparar el fondo del editor")
+            self.host.show_status("No se puede editar este texto", 6000)
+            return
+        self.para = para
+        self.host.view.set_page_override(para.page, to_qpixmap(bg, self.host.view.devicePixelRatioF()))
         ov = TextEditorOverlay(item)
         ov.edit.committed.connect(self.commit)
         ov.edit.cancelled.connect(self.cancel)

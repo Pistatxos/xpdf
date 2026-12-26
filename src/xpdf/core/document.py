@@ -53,6 +53,25 @@ class RenderedPage:
     samples: bytes
 
 
+@dataclass(frozen=True, eq=False, slots=True)
+class SourceFile:
+    """Archivo del que vienen algunas páginas.
+
+    Se compara por identidad: el mismo archivo añadido dos veces son dos orígenes.
+    """
+
+    name: str
+    path: Path | None
+    index: int  # orden en que se añadió (0 = el primero)
+
+
+@dataclass(frozen=True, slots=True)
+class PageOrigin:
+    source: SourceFile
+    page: int  # índice en el archivo de origen
+    page_count: int  # páginas que tenía ese archivo
+
+
 class Document:
     """Documento PDF abierto."""
 
@@ -60,6 +79,11 @@ class Document:
         self._doc = doc
         self._path = path
         self._version = 0
+        source = SourceFile(path.name if path else "Sin título", path, 0)
+        n = int(doc.page_count)
+        #: De qué archivo viene cada página (en paralelo a las páginas). Solo vive
+        #: en memoria: en el PDF guardado no queda rastro de nombres ni rutas.
+        self.origins: list[PageOrigin] = [PageOrigin(source, i, n) for i in range(n)]
 
     # ---------------------------------------------------------------- apertura
     @classmethod
@@ -99,6 +123,15 @@ class Document:
     @property
     def path(self) -> Path | None:
         return self._path
+
+    def detach(self) -> None:
+        """Olvida la ruta: el documento pasa a ser nuevo, sin guardar."""
+        self._path = None
+
+    @property
+    def is_combined(self) -> bool:
+        """Contiene páginas de más de un archivo."""
+        return len({o.source for o in self.origins}) > 1
 
     @property
     def page_count(self) -> int:

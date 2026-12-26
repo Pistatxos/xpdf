@@ -22,6 +22,7 @@ Gratuito, de código abierto y sin nube: tus PDFs no salen de tu ordenador.
 - **Añadir texto** en cualquier punto.
 - **Imágenes:** añadir, mover, cambiar de tamaño, reemplazar y borrar.
 - **Páginas:** reordenar arrastrando, girar y borrar.
+- **Combinar** varios PDF en uno, con un color por archivo.
 - **Firmar** con tu certificado digital (`.pfx`/`.p12`) o con tu firma dibujada: [cómo firmar](docs/firma.md).
 - **Guardar** sin engordar el archivo, y **reducir tamaño** de una copia.
 - **Convertir a Markdown** uno o varios PDF a la vez.

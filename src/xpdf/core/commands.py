@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Generic, TypeVar
 
-from xpdf.core.document import Document
+from xpdf.core.document import Document, PageOrigin
 from xpdf.core.history import Command
 
 T = TypeVar("T")
@@ -37,27 +37,36 @@ class SnapshotCommand(Command, Generic[T]):
         self.result: T | None = None
         self._before: bytes | None = None
         self._after: bytes | None = None
+        # El origen de las páginas no está en el PDF: se guarda aparte.
+        self._origins_before: list[PageOrigin] = []
+        self._origins_after: list[PageOrigin] = []
 
     def do(self) -> None:
         before = self.doc.snapshot()
+        origins = self.doc.origins
         if self._action is not None:
             try:
                 self.result = self._action()
             except BaseException:
                 self.doc.restore(before)
+                self.doc.origins = origins
                 raise
             self._action = None  # no retener referencias innecesarias
             self.doc.touch()
         else:
             assert self._after is not None
             self.doc.restore(self._after)
+            self.doc.origins = self._origins_after
             self._after = None
         self._before = before
+        self._origins_before = origins
 
     def undo(self) -> None:
         assert self._before is not None
         self._after = self.doc.snapshot()
+        self._origins_after = self.doc.origins
         self.doc.restore(self._before)
+        self.doc.origins = self._origins_before
         self._before = None
 
     def cost(self) -> int:

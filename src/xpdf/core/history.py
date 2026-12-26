@@ -90,6 +90,11 @@ class History:
         self._clean_index = len(self._undo)
         self._notify()
 
+    def mark_dirty(self) -> None:
+        """El documento nunca se ha guardado: ningún paso del historial es «limpio»."""
+        self._clean_index = None
+        self._notify()
+
     @property
     def is_clean(self) -> bool:
         return self._clean_index == len(self._undo)

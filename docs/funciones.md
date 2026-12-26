@@ -70,16 +70,33 @@ Paso a paso: [docs/firma.md](firma.md).
 - **Girar** y **borrar:** iconos de la barra, menú *Páginas* o clic derecho.
 - Se conservan formularios, marcadores y enlaces internos.
 
+## Combinar PDF
+
+**Archivo → Combinar PDF…** (también en la barra y en la pantalla inicial), o
+arrastra varios PDF a la ventana.
+
+- Elige varios a la vez: se ponen uno detrás de otro, por orden de nombre. Para
+  juntar archivos de carpetas distintas, repite **Combinar PDF…**: se añaden al final.
+- Si ya tienes un documento abierto y eliges varios, puedes añadirlos a él o crear
+  un PDF nuevo. Uno solo se añade directamente.
+- Cada archivo tiene **su color** en las miniaturas. Al pasar el ratón se ve su
+  nombre, su carpeta y la página original.
+- Reordena arrastrando. Clic derecho → **Seleccionar todo «archivo»** para mover
+  o borrar un archivo entero.
+- Los originales no se tocan: al guardar, xpdf propone un archivo «(combinado)».
+  Los colores y nombres no se guardan en el PDF.
+
 ## Abrir, guardar y reducir tamaño
 
-- Arrastra un PDF a la ventana para abrirlo.
+- Arrastra un PDF a la ventana para abrirlo (varios, para combinarlos).
 - **Guardar** nunca sobrescribe el original sin preguntar la primera vez, y no
   engorda el archivo.
 - **Archivo → Reducir tamaño…** guarda una copia más ligera: sin pérdida,
   equilibrado (imágenes a 150 ppp) o máxima reducción (96 ppp).
 - **Archivo → Convertir a Markdown…** crea un `.md` junto a cada PDF. Puedes
   elegir **varios a la vez** y no hace falta tener ninguno abierto. Conserva
-  títulos, listas y tablas; no incluye las imágenes. Usa la versión guardada en
+  títulos, listas y tablas (con o sin bordes, también si siguen en la página
+  siguiente); no incluye las imágenes. Usa la versión guardada en
   disco y nunca sobrescribe un `.md` que ya exista.
 - **Deshacer y rehacer** funcionan con todo, incluso después de guardar.
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import html
 import time
 
 from PySide6.QtCore import QItemSelectionModel, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
+    QBrush,
     QColor,
     QContextMenuEvent,
     QDragMoveEvent,
@@ -21,13 +23,31 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QAbstractItemView, QListWidget, QListWidgetItem, QMenu, QWidget
 
-from xpdf.core.document import Document
+from xpdf.core.document import Document, PageOrigin
 from xpdf.ui.qt_image import to_qimage
 
 THUMB_W = 120
 THUMB_H = 160
 #: Tiempo máximo por tanda de renderizado para no bloquear la interfaz.
 BATCH_BUDGET_S = 0.025
+#: Un tono por archivo en los documentos combinados (se repiten a partir del octavo).
+SOURCE_COLORS = (
+    "#2f7de1", "#e8842a", "#2fa66a", "#b455c8", "#d9b310", "#d64550", "#1fa9b8", "#8a6d4f",
+)
+
+
+def source_color(origin: PageOrigin) -> QColor:
+    return QColor(SOURCE_COLORS[origin.source.index % len(SOURCE_COLORS)])
+
+
+def source_tooltip(origin: PageOrigin) -> str:
+    """Nombre, carpeta (puede haber archivos con el mismo nombre) y página original."""
+    src = origin.source
+    lines = [f"<b>{html.escape(src.name)}</b>"]
+    if src.path is not None:
+        lines.append(html.escape(str(src.path.parent)))
+    lines.append(f"Página {origin.page + 1} de {origin.page_count} del original")
+    return "<br>".join(lines)
 
 
 class ThumbnailPanel(QListWidget):
@@ -81,6 +101,7 @@ class ThumbnailPanel(QListWidget):
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             item.setSizeHint(QSize(THUMB_W + 16, THUMB_H + 28))
             self.addItem(item)
+        self._mark_sources()
         self._pending = list(range(doc.page_count))
         self._timer.start()
 
@@ -91,8 +112,27 @@ class ThumbnailPanel(QListWidget):
         if self.count() != self._doc.page_count:
             self.set_document(self._doc)
             return
+        self._mark_sources()
         self._pending = list(range(self._doc.page_count))
         self._timer.start()
+
+    def _mark_sources(self) -> None:
+        """En un documento combinado, tiñe cada página según su archivo de origen."""
+        if self._doc is None:
+            return
+        combined = self._doc.is_combined
+        for i, origin in enumerate(self._doc.origins):
+            item = self.item(i)
+            if item is None:
+                continue
+            if combined:
+                tint = source_color(origin)
+                tint.setAlpha(70)
+                item.setBackground(QBrush(tint))
+                item.setToolTip(source_tooltip(origin))
+            else:
+                item.setBackground(QBrush())
+                item.setToolTip("")
 
     def set_current_page(self, index: int) -> None:
         """Sincroniza con la vista sin re-emitir `pageActivated`."""
@@ -156,6 +196,7 @@ class ThumbnailPanel(QListWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)
+        self._paint_source_bars()
         if self._drop_target is None or not self.count():
             return
         if self._drop_target < self.count():
@@ -165,6 +206,18 @@ class ThumbnailPanel(QListWidget):
         p = QPainter(self.viewport())
         p.setPen(QPen(self.palette().color(QPalette.ColorRole.Highlight), 3))
         p.drawLine(8, round(y), self.viewport().width() - 8, round(y))
+        p.end()
+
+    def _paint_source_bars(self) -> None:
+        """Franja de color a la izquierda: se distingue también con la página seleccionada."""
+        if self._doc is None or not self._doc.is_combined:
+            return
+        p = QPainter(self.viewport())
+        visible = self.viewport().rect()
+        for i, origin in enumerate(self._doc.origins[: self.count()]):
+            rect = self.visualItemRect(self.item(i))
+            if rect.intersects(visible):
+                p.fillRect(rect.left(), rect.top(), 5, rect.height(), source_color(origin))
         p.end()
 
     # ------------------------------------------------------------ menú y teclas
@@ -184,6 +237,15 @@ class ThumbnailPanel(QListWidget):
         n = len(pages)
         label = "la página" if n == 1 else f"{n} páginas"
         menu = QMenu(self)
+        if self._doc is not None and self._doc.is_combined and item is not None:
+            # Para mover o borrar un archivo entero de una vez.
+            source = self._doc.origins[self.row(item)].source
+            same = [i for i, o in enumerate(self._doc.origins) if o.source is source]
+            name = source.name.replace("&", "&&")
+            whole = QAction(f"Seleccionar todo «{name}»", menu)
+            whole.triggered.connect(lambda: self.select_pages(same))
+            menu.addAction(whole)
+            menu.addSeparator()
         left = QAction(f"Girar {label} a la izquierda", menu)
         right = QAction(f"Girar {label} a la derecha", menu)
         delete = QAction(f"Borrar {label}", menu)

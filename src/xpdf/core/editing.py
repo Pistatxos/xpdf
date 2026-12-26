@@ -21,6 +21,7 @@ from xpdf.core.text import (
     EditResult,
     Paragraph,
     Run,
+    TextEditError,
     TextStyle,
     add_text,
     detect_paragraphs,
@@ -230,13 +231,24 @@ class TextEditing:
 
         Sirve de fondo para el editor superpuesto: el usuario ve el texto que
         escribe en su sitio, sin el original debajo.
+
+        Si al quitarlo la página se ve igual, lo que hay a la vista no es ese
+        texto sino un campo de formulario o la imagen de un escaneado: editarlo
+        dejaría el texto doble, así que lanza `TextEditError`.
         """
         para = self._find(page, para_id)
         tmp = pymupdf.open()
         try:
             tmp.insert_pdf(self.doc.raw, from_page=page, to_page=page)
-            redact_lines(tmp[0], para.lines)  # la misma redacción que al editar
             tp = tmp[0]
+            before = _render_lines(tp, para)
+            redact_lines(tp, para.lines)  # la misma redacción que al editar
+            tp = tmp[0]
+            if not _differ(before, _render_lines(tp, para)):
+                raise TextEditError(
+                    "Este texto no se puede editar: es un campo de formulario o parte "
+                    "de la imagen de un escaneado."
+                )
             pix = tp.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False, annots=True)
             return RenderedPage(pix.width, pix.height, pix.stride, bytes(pix.samples))
         finally:
@@ -300,6 +312,18 @@ class TextEditing:
             return _outcome(res)
 
         return SnapshotCommand(self.doc, "añadir texto", action, (page,))
+
+
+def _render_lines(page: pymupdf.Page, para: Paragraph) -> bytes:
+    clip = pymupdf.Rect(para.bbox)
+    # Basta poca resolución, menos aún en párrafos muy grandes.
+    s = min(1.5, (200_000 / max(clip.width * clip.height, 1.0)) ** 0.5)
+    return bytes(page.get_pixmap(matrix=pymupdf.Matrix(s, s), clip=clip, alpha=False).samples)
+
+
+def _differ(a: bytes, b: bytes) -> bool:
+    """¿Se nota a simple vista? (ignora texto casi transparente, como algún OCR)"""
+    return a != b and any(abs(x - y) > 8 for x, y in zip(a, b))
 
 
 def _flags_for(style: NewTextStyle) -> int:

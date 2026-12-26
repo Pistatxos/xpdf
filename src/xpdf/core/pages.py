@@ -33,6 +33,8 @@ def delete_pages(doc: Document, pages: Iterable[int]) -> None:
     if len(sel) >= doc.page_count:
         raise PageError("No se pueden borrar todas las páginas: el PDF debe tener al menos una.")
     doc.raw.delete_pages(sel)
+    gone = set(sel)
+    doc.origins = [o for i, o in enumerate(doc.origins) if i not in gone]
 
 
 def rotate_pages(doc: Document, pages: Iterable[int], degrees: int) -> None:
@@ -69,6 +71,7 @@ def move_pages(doc: Document, pages: Iterable[int], target: int) -> list[int]:
         if j != i:
             doc.raw.move_page(j, i)  # coloca la página j delante de la que está en i
             current.insert(i, current.pop(j))
+    doc.origins = [doc.origins[p] for p in order]
     return [order.index(p) for p in sel]
 
 

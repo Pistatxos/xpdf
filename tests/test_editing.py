@@ -3,9 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pymupdf
+import pytest
 
 from xpdf.core.document import Document
 from xpdf.core.editing import NewTextStyle, Span, TextEditing
+from xpdf.core.errors import XpdfError
 from xpdf.core.history import History
 
 LOREM = (
@@ -124,3 +126,52 @@ def test_add_text_with_width_wraps(tmp_path: Path) -> None:
     History().push(ed.add_command(0, 100, 600, "uno dos tres cuatro cinco seis siete", NewTextStyle(size=12), width=80))
     new = next(p for p in ed.paragraphs(0) if p.text.startswith("uno"))
     assert len(new.line_rects) >= 3 and new.bbox[2] <= 181
+
+
+# ------------------------------------------------ el original no queda debajo
+def test_superscript_and_mixed_sizes_leave_nothing_behind(tmp_path: Path) -> None:
+    """Texto doble: la llamada inicial fijaba la altura de borrado de toda la línea."""
+    d = pymupdf.open()
+    p = d.new_page()
+    p.insert_text((72, 95), "1", fontsize=6)
+    p.insert_text((76, 100), "Departamento de Historia", fontsize=12)
+    path = tmp_path / "super.pdf"
+    d.save(path)
+    doc = Document.open(path)
+    ed = TextEditing(doc)
+    paras = ed.paragraphs(0)
+    para = next(q for q in paras if "Departamento" in q.text)
+    assert para.first_baseline == pytest.approx(100, abs=0.1)
+    clean = ed.render_without(0, para.id, 2)
+    assert min(clean.samples) > 250  # la página queda en blanco
+    History().push(ed.edit_command(0, para.id, [Span("Cambiado", 0)]))
+    assert str(doc.raw[0].get_text()).split() == ["Cambiado"]
+
+
+def test_real_paragraph_with_references_is_not_duplicated() -> None:
+    doc = Document.open(Path(__file__).parent / "samples" / "nonlatin_russian_wikipedia.pdf")
+    ed = TextEditing(doc)
+    para = next(q for q in ed.paragraphs(0) if "[65]" in q.text)
+    before = str(doc.raw[0].get_text()).count("[65]")
+    History().push(ed.edit_command(0, para.id, [Span(t, i) for t, i in para.spans]))
+    assert str(doc.raw[0].get_text()).count("[65]") == before
+
+
+def test_form_field_and_scan_text_are_refused(tmp_path: Path) -> None:
+    text = "Texto que se ve en la imagen"
+    field = pymupdf.open()
+    w = pymupdf.Widget()
+    w.field_name, w.field_type = "a", pymupdf.PDF_WIDGET_TYPE_TEXT
+    w.rect, w.field_value = pymupdf.Rect(72, 90, 300, 110), text
+    field.new_page().add_widget(w)
+    plain = pymupdf.open()
+    plain.new_page().insert_text((72, 100), text, fontsize=12)
+    scan = pymupdf.open()
+    page = scan.new_page()
+    page.insert_text((72, 100), text, fontsize=12)
+    page.insert_image(page.rect, pixmap=plain[0].get_pixmap(dpi=150))
+    for i, d in enumerate((field, scan)):
+        d.save(tmp_path / f"{i}.pdf")
+        ed = TextEditing(Document.open(tmp_path / f"{i}.pdf"))
+        with pytest.raises(XpdfError, match="no se puede editar"):
+            ed.render_without(0, ed.paragraphs(0)[0].id, 1)

@@ -100,7 +100,7 @@ def test_table_and_headings(tmp_path: Path) -> None:
     convert_files([pdf])
     text = (tmp_path / "tabla.md").read_text("utf-8")
     assert "# " in text.split("Informe anual")[0]
-    assert "|F1C0|F1C1|" in text
+    assert "| F1C0 | F1C1 |" in text
 
 
 def test_samples(sample_copy, sample) -> None:  # type: ignore[no-untyped-def]

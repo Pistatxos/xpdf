@@ -46,6 +46,7 @@ def _paint_card(p: QPainter, rect: QRectF, pal: QPalette, active: bool) -> None:
 
 class WelcomeView(QWidget):
     openRequested = Signal()
+    combineRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -70,6 +71,13 @@ class WelcomeView(QWidget):
         self._button.setMinimumHeight(36)
         self._button.clicked.connect(self.openRequested)
 
+        self._combine = QPushButton("  Combinar varios PDF…", self)
+        self._combine.setIcon(icon("combine"))
+        self._combine.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._combine.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._combine.setMinimumHeight(32)
+        self._combine.clicked.connect(self.combineRequested)
+
         lay = QVBoxLayout(self)
         lay.addStretch(1)
         lay.addWidget(self._icon)
@@ -79,14 +87,17 @@ class WelcomeView(QWidget):
         lay.addWidget(self._hint)
         lay.addSpacing(8)
         lay.addWidget(self._button, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addSpacing(4)
+        lay.addWidget(self._combine, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addStretch(1)
         self._refresh()
 
-    def set_drag_active(self, active: bool, name: str = "") -> None:
+    def set_drag_active(self, active: bool, message: str = "") -> None:
         self._active = active
-        self._title.setText(f"Suelta para abrir «{name}»" if active and name else "Arrastra aquí tu PDF")
+        self._title.setText(message if active and message else "Arrastra aquí tu PDF")
         self._hint.setVisible(not active)
         self._button.setVisible(not active)
+        self._combine.setVisible(not active)
         self._refresh()
         self.update()
 
@@ -114,16 +125,16 @@ class WelcomeView(QWidget):
 
 
 class DropOverlay(QWidget):
-    """Aviso translúcido «Suelta para abrir…» sobre el documento abierto."""
+    """Aviso translúcido («Suelta para abrir…» o «…combinar…») sobre el documento abierto."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._name = ""
+        self._message = ""
         self.hide()
 
-    def show_for(self, name: str) -> None:
-        self._name = name
+    def show_message(self, message: str) -> None:
+        self._message = message
         parent = self.parentWidget()
         if parent is not None:
             self.setGeometry(parent.rect())
@@ -143,6 +154,5 @@ class DropOverlay(QWidget):
         f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         p.setPen(_ACCENT)
-        text = f"Suelta para abrir «{self._name}»" if self._name else "Suelta para abrir el PDF"
-        p.drawText(rect, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, text)
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self._message)
         p.end()
